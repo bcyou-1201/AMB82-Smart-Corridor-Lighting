@@ -1,0 +1,7 @@
+{
+  "source": "synthetic_holdout",
+  "train": 800,
+  "test": 201,
+  "accuracy": 1.0,
+  "note": "Agreement with design labels; not hardware accuracy"
+}

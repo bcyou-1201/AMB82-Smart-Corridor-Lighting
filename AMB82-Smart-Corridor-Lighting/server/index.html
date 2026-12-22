@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>第五組 智慧走廊照明</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0d1718;color:#e6f0ec;font-family:"Times New Roman","DFKai-SB",serif;font-size:18px}main{max-width:1180px;margin:auto;padding:36px 24px}header{display:flex;align-items:center;justify-content:space-between;gap:20px}h1{font-size:32px;margin:8px 0}h2{font-size:22px;margin:0 0 20px}.muted{color:#a9bdb3}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin:28px 0}.card,.panel{background:#162626;border:1px solid #30453e;border-radius:14px;padding:22px}.value{font-size:38px;display:block;margin-top:14px}.two{display:grid;grid-template-columns:1.5fr 1fr;gap:16px}.lamps{display:flex;justify-content:space-around;padding:28px 0}.lamp{width:44px;height:60px;border-radius:24px 24px 12px 12px;background:#233a30;border:2px solid #52745e}.lamp.on{background:#80eb8e;box-shadow:0 0 25px #8aff7a70}canvas{width:100%;height:210px;display:block}table{width:100%;border-collapse:collapse;font-size:16px}th,td{text-align:left;padding:12px 8px;border-bottom:1px solid #30453e}a,button{background:#b3efc3;color:#102519;border:0;border-radius:7px;padding:10px 15px;font:inherit;text-decoration:none;cursor:pointer}input[type=number]{background:#0d1718;color:white;border:1px solid #52745e;padding:8px;font:inherit;width:110px}label{display:inline-flex;align-items:center;gap:8px;margin:8px 16px 8px 0}#simulation{margin:20px 0;border-color:#c4a45d}#notice{padding:12px 0;color:#f4d38b}#modelOrigin{overflow-wrap:anywhere}section{margin-bottom:18px}@media(max-width:780px){.grid{grid-template-columns:repeat(2,1fr)}.two{grid-template-columns:1fr}header{align-items:flex-start;flex-direction:column}.scroll{overflow-x:auto}}
+</style>
+<main><header><div><div class="muted">第五組 · AMB82 MINI</div><h1>智慧走廊照明</h1></div><a href="/api/export" download="telemetry.csv">匯出 CSV</a></header>
+<div id="notice" role="status">正在連接資料服務</div>
+<section id="simulation" class="panel" hidden><h2>軟體模擬控制</h2><p class="muted">這些資料由電腦產生，用於驗證 MQTT、AI 與畫面流程。</p>
+<label>照度 lux <input id="simLux" type="number" min="0" max="1000" value="25"></label>
+<label><input id="simPir" type="checkbox">人體移動</label><label><input id="simSensor" type="checkbox" checked>感測器正常</label><button id="apply">套用情境</button><span id="simFeedback" role="status"></span></section>
+<div class="grid"><div class="card">即時照度<span id="lux" class="value">—</span><span class="muted">lux</span></div><div class="card">決策用即時照度<span id="ambient" class="value">—</span><span class="muted">lux · 每 250 ms 取樣，切換後維持 5 秒</span></div><div class="card">亮燈顆數<span id="count" class="value">—</span><span class="muted">共 5 顆綠色 LED</span></div><div class="card">AM312 偵測數值<span id="pir" class="value">—</span><div id="pirStatus">等待資料</div><div id="state" class="muted">等待控制狀態</div></div></div>
+<section class="panel"><h2>AM312 人體紅外線偵測</h2><p>數位輸出：<strong>1（HIGH）</strong>表示偵測到移動；<strong>0（LOW）</strong>表示目前未偵測到移動。</p><p class="muted">AM312 只提供 0／1 訊號，無法讀取紅外線強度、距離或體溫。訊號為 0 不代表感測範圍內一定沒有人；停止移動的人可能不會觸發偵測。燈亮期間若持續未偵測到移動約 10 秒，燈光會熄滅。</p></section>
+<div class="two"><section class="panel"><h2>照度變化</h2><canvas id="chart" aria-label="最近感測照度折線圖" role="img"></canvas><div class="muted">最近最多 120 筆資料 · 單位 lux</div></section>
+<section class="panel"><h2>燈光與 AI 判斷</h2><div class="lamps" id="lamps"><div class="lamp"></div><div class="lamp"></div><div class="lamp"></div><div class="lamp"></div><div class="lamp"></div></div><p id="decision">等待控制狀態</p><p id="ai">等待模型建議</p><p id="modelOrigin" class="muted"></p></section></div>
+<section class="panel scroll"><h2>最新事件</h2><table><thead><tr><th>接收時間</th><th>lux</th><th>PIR</th><th>顆數</th><th>控制來源</th><th>狀態</th></tr></thead><tbody id="rows"></tbody></table></section>
+<section class="panel"><h2>連線與序列埠</h2><p id="serialStatus"></p><p id="boardStatus"></p><p id="storageStatus" class="muted"></p><details><summary>Serial Monitor 原始訊息</summary><pre id="serialLog" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;font-size:15px;line-height:1.5"></pre></details></section>
+<p id="connection" class="muted"></p>
+</main><script>
+const $=id=>document.getElementById(id);
+let controlsLoaded=false;
+function plot(rows){
+ const canvas=$('chart'),ratio=devicePixelRatio||1,width=canvas.clientWidth,height=210;
+ canvas.width=width*ratio;canvas.height=height*ratio;const c=canvas.getContext('2d');c.scale(ratio,ratio);
+ const points=rows.slice(-120).map(r=>r.lux);const max=Math.max(60,...points.filter(v=>v>=0));
+ c.strokeStyle='#365447';c.lineWidth=1;c.fillStyle='#b0c2b9';c.font='14px Times New Roman';
+ [0,.5,1].forEach(v=>{let y=height-25-v*(height-45);c.beginPath();c.moveTo(40,y);c.lineTo(width-12,y);c.stroke();c.fillText(Math.round(v*max),2,y+4)});
+ c.strokeStyle='#9be7af';c.lineWidth=2;let active=false;c.beginPath();
+ points.forEach((v,i)=>{if(v<0){active=false;return}let x=40+i*(width-55)/Math.max(1,points.length-1),y=height-25-v/max*(height-45);active?c.lineTo(x,y):c.moveTo(x,y);active=true});c.stroke();
+}
+function cell(row,value){let c=document.createElement('td');c.textContent=value;row.appendChild(c)}
+async function refresh(){
+ try{const response=await fetch('/api/state');if(!response.ok)throw Error();const data=await response.json(),r=data.latest;
+ $('simulation').hidden=data.mode!=='simulation';
+ if(!controlsLoaded&&data.mode==='simulation'){$('simLux').value=data.controls.lux;$('simPir').checked=data.controls.pir;$('simSensor').checked=data.controls.sensor_ok;controlsLoaded=true;}
+ const stale=!r||Date.now()/1000-r.received_at>5;
+ const viaSerial=data.transport==='serial';
+ const inputStatus=viaSerial?(data.serial_connected?'USB 已連線':'USB 未連線'):(data.broker_online?'MQTT 已連線':'MQTT 未連線');
+ $('notice').textContent=(data.mode==='simulation'?'軟體模擬資料':'真實硬體資料')+' · '+inputStatus+' · '+(stale?'等待新資料或裝置離線':'資料持續更新');
+ $('serialStatus').textContent=viaSerial?'來源 '+data.serial_port+' · '+data.serial_baud+' baud · 已接收 '+data.serial_received+' 筆'+(data.serial_error?' · '+data.serial_error:''):'資料來源為 MQTT';
+ $('boardStatus').textContent='電腦連到 MQTT '+(data.broker_online?'正常':'未連線')+' · 板子連到 MQTT '+(r?(r.mqtt_ok?'正常':'未連線'):'等待資料');
+ $('storageStatus').textContent=data.csv_error?'CSV 寫入失敗 '+data.csv_error:'硬體資料自動記錄 CSV';
+ $('serialLog').textContent=(data.serial_log||[]).join('\n');
+ $('connection').textContent='Topic '+data.topic+' · 無效訊息 '+data.invalid_messages;
+ $('modelOrigin').textContent='模型 '+data.model+' · 訓練來源 '+data.model_origin;
+ if(!r)return;
+ $('lux').textContent=r.sensor_ok?r.lux.toFixed(1):'異常';$('ambient').textContent=r.ambient_lux>=0?r.ambient_lux.toFixed(1):'待量測';
+ $('count').textContent=r.led_count;$('pir').textContent=stale?'—':String(r.pir);$('pirStatus').textContent=stale?'資料已逾時，等待更新':(r.pir===1?'HIGH · 偵測到移動':'LOW · 未偵測到移動');$('pir').style.color=stale?'#a9bdb3':(r.pir===1?'#80eb8e':'#a9bdb3');$('state').textContent='燈光狀態 '+r.state;
+ $('decision').textContent='本次控制來源 '+r.decision;
+ $('ai').textContent='AI 建議 '+r.ai_count+' 顆 · 鄰居一致度 '+Math.round(r.ai_confidence*100)+'%';
+ document.querySelectorAll('.lamp').forEach((node,i)=>node.classList.toggle('on',i<r.led_count));
+ $('rows').replaceChildren();data.history.slice(-8).reverse().forEach(item=>{let row=document.createElement('tr');[new Date(item.received_at*1000).toLocaleTimeString('zh-TW'),item.lux.toFixed(1),item.pir,item.led_count,item.decision,item.state].forEach(v=>cell(row,v));$('rows').appendChild(row)});plot(data.history);
+ }catch(error){$('notice').textContent='資料服務無法連線，正在重試'}
+}
+$('apply').onclick=async()=>{try{const r=await fetch('/api/sim',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({lux:Number($('simLux').value),pir:$('simPir').checked,sensor_ok:$('simSensor').checked})});$('simFeedback').textContent=r.ok?'已套用':'設定無效'}catch(e){$('simFeedback').textContent='服務無法連線'}};
+refresh();setInterval(refresh,1000);
+</script></html>
+
